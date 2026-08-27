@@ -25,7 +25,7 @@
 4. 使用 `documentVersion` 表示 AI 见过的文稿快照版本；
 5. 使用 `callIndex` 表示该文稿会话中的调用序号；
 6. 通过快捷命令把编辑器选文引用到聊天输入区，用户补充问题后手动发送；
-7. 流式显示 AI 回答，支持停止生成；
+7. 分别流式显示模型提供的思考内容与最终回答，支持停止生成；
 8. 不同会话可以并发请求，同一会话同时只允许一个请求；
 9. 文件重命名或移动时迁移会话绑定；失联会话可手动重新绑定；
 10. 重启 Obsidian 后恢复设置、会话和文稿绑定。
@@ -231,6 +231,7 @@ interface ChatMessage {
 
   status: ChatMessageStatus;
   selectionQuote?: SelectionQuote; // 只用于 user 消息
+  reasoningContent?: string; // 仅运行时显示，持久化快照必须移除
   createdAt: number;
 }
 ```
@@ -253,11 +254,12 @@ interface PluginSettings {
   apiBaseUrl: string;
   apiKey: string;
   model: string;
+  reasoningEffort: "none" | "low" | "medium" | "high" | "xhigh" | "max";
   systemPrompt: string;
 }
 ```
 
-第一版不加入 temperature、top_p、max_tokens 等高级参数，除非接口调用必须提供。
+第一版不加入 temperature、top_p、max_tokens 等高级参数。聊天输入区提供思考等级选择：none（不发送字段）、低、中、高、超高、最大；非 none 值通过 OpenAI-compatible `reasoning_effort` 发送。
 
 默认本地测试配置：
 
@@ -336,6 +338,7 @@ Model: deepseek-v4-flash-free
 - 流式期间按钮显示“停止”；
 - 请求失败时显示错误和“重试”；
 - 输入内容在请求失败后不应丢失。
+- 输入区允许为下一次请求选择思考等级；生成期间禁用修改。
 
 ## 5.5 文稿切换
 
@@ -722,6 +725,7 @@ MVP 必须保留该文稿会话的全部用户与 AI 消息，不执行相关性
 - API Base URL；
 - API Key；
 - Model；
+- Reasoning Effort（none/low/medium/high/xhigh/max，其中 none 表示不发送该字段）；
 - System Prompt。
 
 ## FR-010：请求状态
@@ -783,6 +787,17 @@ MVP 必须监听 Vault `rename` / `delete`：
 - 侧栏聚焦时保留该引用，不重新依赖 `getActiveViewOfType()`；
 - 发送前重新校验 leaf、view 和 path；布局恢复后重新发现；
 - 不持久化 `WorkspaceLeaf` 或 `MarkdownView` 对象。
+
+## FR-019：下一次请求预览
+
+输入区提供“预览请求”，按当前最新文稿、当前会话历史、选文引用、输入内容、模型和思考等级生成下一次请求的只读快照：
+
+- 显示 endpoint、POST 方法、脱敏 headers 和实际 Chat Completions body；
+- body 必须与真实发送路径共用同一组装函数，避免调试预览和实际请求漂移；
+- none 思考等级不得出现在 body 中；
+- API Key 只显示为掩码；
+- 预览不发送网络请求、不创建会话、不增加 `callIndex` 或 `documentVersion`；
+- 支持复制完整预览 JSON。
 
 ---
 
@@ -892,6 +907,7 @@ interface LlmRequest {
 }
 
 type LlmStreamEvent =
+  | { type: "reasoning"; text: string }
   | { type: "content"; text: string }
   | { type: "finish"; reason: string | null };
 
@@ -992,7 +1008,7 @@ MVP 不保存：
 - 文稿 Diff；
 - Embedding；
 - 模型原始 HTTP Header；
-- 推理过程；
+- 模型推理过程（可在本次运行期间折叠显示，但保存 PluginData 前必须移除，也不进入后续模型历史）；
 - 临时 AbortController。
 
 ---

@@ -1,0 +1,9 @@
+{
+  "id": "context-writer",
+  "name": "Context Writer",
+  "version": "0.1.0",
+  "minAppVersion": "1.7.2",
+  "description": "Discuss the latest version of the current manuscript with an AI writing partner.",
+  "author": "l3e",
+  "isDesktopOnly": true
+}
